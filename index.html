@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Admin | Compadres Sports</title>
+<meta name="theme-color" content="#0A0A0A">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://unpkg.com/lucide@0.453.0/dist/umd/lucide.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+  tailwind.config = { theme: { extend: {
+    colors: { bg: '#0A0A0A', card: '#141414', line: '#262626', ok: '#10B981', warn: '#F59E0B', bad: '#EF4444' },
+    fontFamily: { sans: ['Inter', 'sans-serif'] }
+  } } }
+</script>
+<style>
+  body { background:#0A0A0A; color:#E5E5E5; }
+  .inp { width:100%; background:#0A0A0A; border:1px solid #262626; border-radius:10px; padding:10px 12px; color:#fff; font-size:15px; }
+  .inp:focus { outline:2px solid #10B981; outline-offset:0; border-color:transparent; }
+  .lbl { display:block; font-size:12px; color:#a3a3a3; margin-bottom:4px; }
+  .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; border-radius:10px; font-weight:600; font-size:13px; padding:9px 12px; transition:.15s; }
+  .btn:active { transform:scale(.96); }
+  .spin { animation: sp .8s linear infinite; } @keyframes sp { to { transform:rotate(360deg); } }
+  :focus-visible { outline:2px solid #10B981; outline-offset:2px; }
+</style>
+</head>
+<body class="font-sans antialiased">
+
+<!-- ===== PANTALLA DE BLOQUEO (PIN) ===== -->
+<div id="lock" class="fixed inset-0 z-[100] bg-bg grid place-items-center p-6">
+  <div class="w-full max-w-xs text-center">
+    <div class="mx-auto w-14 h-14 rounded-2xl bg-card border border-line grid place-items-center"><i data-lucide="lock" class="w-6 h-6 text-ok"></i></div>
+    <h1 class="mt-5 text-xl font-bold text-white">Compadres Sports</h1>
+    <p class="text-sm text-neutral-400 mt-1">Panel privado. Ingresa tu PIN.</p>
+    <input id="pin" type="password" inputmode="numeric" autocomplete="off" class="inp mt-6 text-center text-2xl tracking-[.5em]" placeholder="••••" aria-label="PIN de acceso">
+    <p id="pinErr" class="text-bad text-sm mt-2 h-5"></p>
+    <button id="pinBtn" class="btn w-full bg-ok text-bg mt-2 py-3">Entrar</button>
+  </div>
+</div>
+
+<!-- Indicador de carga global -->
+<div id="loader" class="hidden fixed top-3 right-3 z-[90] bg-card border border-line rounded-full p-2 shadow-lg" aria-label="Cargando">
+  <i data-lucide="loader-2" class="w-5 h-5 text-ok spin"></i>
+</div>
+
+<!-- Contenedor de toasts -->
+<div id="toasts" class="fixed bottom-4 inset-x-4 sm:left-auto sm:right-4 sm:w-80 z-[95] space-y-2 pointer-events-none"></div>
+
+<div id="app" class="hidden">
+<!-- ===== CABECERA ===== -->
+<header class="sticky top-0 z-40 bg-bg/90 backdrop-blur border-b border-line">
+  <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center gap-2">
+    <h1 class="font-bold text-white text-lg mr-auto flex items-center gap-2"><i data-lucide="layout-dashboard" class="w-5 h-5 text-ok"></i> Suscriptores VIP</h1>
+    <button id="btnSync" class="btn bg-card border border-line text-white">🔄 Sincronizar</button>
+    <button id="btnBackup" class="btn bg-card border border-line text-white">📥 Backup (JSON)</button>
+    <button id="btnNew" class="btn bg-ok text-bg"><i data-lucide="plus" class="w-4 h-4"></i> Nuevo</button>
+  </div>
+</header>
+
+<main class="max-w-6xl mx-auto px-4 py-5 space-y-6">
+  <div id="cfgWarn" class="hidden bg-bad/10 border border-bad/40 text-bad rounded-xl p-4 text-sm">
+    Configura <b>SUPABASE_URL</b> y <b>SUPABASE_ANON_KEY</b> al inicio del script de este archivo.
+  </div>
+
+  <!-- ===== KPIs ===== -->
+  <section class="grid grid-cols-2 lg:grid-cols-4 gap-3" id="kpis"></section>
+
+  <!-- ===== ALERTAS DEL DÍA ===== -->
+  <section>
+    <h2 class="font-bold text-white text-lg mb-3">🚨 Alertas del Día</h2>
+    <div id="alerts" class="grid md:grid-cols-2 xl:grid-cols-3 gap-3"></div>
+  </section>
+
+  <!-- ===== TABLA GENERAL ===== -->
+  <section>
+    <h2 class="font-bold text-white text-lg mb-3">Todos los suscriptores</h2>
+    <div class="flex flex-col md:flex-row gap-3 mb-3">
+      <div class="relative flex-1">
+        <i data-lucide="search" class="w-4 h-4 absolute left-3 top-3.5 text-neutral-500"></i>
+        <input id="search" class="inp pl-9" placeholder="Buscar por nombre, teléfono o usuario IG/TikTok" aria-label="Buscar">
+      </div>
+      <div id="filters" class="flex gap-2 overflow-x-auto pb-1">
+        <button data-f="all" class="btn border border-line whitespace-nowrap">Todos</button>
+        <button data-f="ok" class="btn border border-line whitespace-nowrap">Al día</button>
+        <button data-f="warn" class="btn border border-line whitespace-nowrap">Por vencer (1-3d)</button>
+        <button data-f="bad" class="btn border border-line whitespace-nowrap">Vencidos</button>
+      </div>
+    </div>
+    <div class="hidden md:grid grid-cols-[2fr_1.3fr_1fr_1fr_auto] gap-3 px-4 pb-2 text-xs text-neutral-500">
+      <span>Cliente</span><span>Plan</span><span>Vencimiento</span><span>Monto</span><span class="w-[176px]">Acciones</span>
+    </div>
+    <div id="list" class="space-y-2"></div>
+  </section>
+</main>
+</div>
+
+<!-- ===== MODAL: NUEVO / EDITAR ===== -->
+<div id="mForm" class="hidden fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center">
+  <form id="form" class="w-full sm:max-w-lg max-h-[92vh] overflow-y-auto bg-card border border-line rounded-t-2xl sm:rounded-2xl p-5 space-y-3">
+    <div class="flex items-center justify-between">
+      <h3 id="formTitle" class="font-bold text-white text-lg">Nuevo suscriptor</h3>
+      <button type="button" data-close class="p-2 text-neutral-400" aria-label="Cerrar"><i data-lucide="x" class="w-5 h-5"></i></button>
+    </div>
+    <input type="hidden" id="f_id">
+    <div><label class="lbl" for="f_nombre">Nombre / Alias</label><input id="f_nombre" class="inp" required></div>
+    <div><label class="lbl" for="f_wa">WhatsApp (con código de país)</label><input id="f_wa" class="inp" inputmode="tel" placeholder="584121234567" required></div>
+    <div><label class="lbl" for="f_user">Usuario Instagram / TikTok (opcional)</label><input id="f_user" class="inp" placeholder="@usuario"></div>
+    <div class="grid grid-cols-2 gap-3">
+      <div><label class="lbl" for="f_plan">Plan</label>
+        <select id="f_plan" class="inp">
+          <option>Quincenal</option><option selected>Mensual</option><option>Trimestral</option><option>Personalizado</option>
+        </select></div>
+      <div><label class="lbl" for="f_dias">Días de acceso</label><input id="f_dias" type="number" min="1" class="inp" required></div>
+      <div><label class="lbl" for="f_monto">Monto ($)</label><input id="f_monto" type="number" min="0" step="0.01" class="inp" required></div>
+      <div><label class="lbl" for="f_pago">Método de pago</label>
+        <select id="f_pago" class="inp"><option>Pago Móvil</option><option>Binance</option><option>Zelle</option><option>Efectivo</option><option>Otro</option></select></div>
+      <div><label class="lbl" for="f_ingreso">Fecha de ingreso</label><input id="f_ingreso" type="date" class="inp" required></div>
+      <div><label class="lbl" for="f_venc">Vence (automático)</label><input id="f_venc" type="date" class="inp" required></div>
+    </div>
+    <p id="f_info" class="text-sm text-neutral-400"></p>
+    <div class="flex gap-2 pt-2">
+      <button type="button" data-close class="btn flex-1 border border-line text-white py-3">Cancelar</button>
+      <button type="submit" class="btn flex-1 bg-ok text-bg py-3">Guardar</button>
+    </div>
+  </form>
+</div>
+
+<!-- ===== MODAL: RENOVAR ===== -->
+<div id="mRenew" class="hidden fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center">
+  <form id="renewForm" class="w-full sm:max-w-sm bg-card border border-line rounded-t-2xl sm:rounded-2xl p-5 space-y-3">
+    <h3 class="font-bold text-white text-lg">Renovar suscripción</h3>
+    <p id="r_info" class="text-sm text-neutral-400"></p>
+    <input type="hidden" id="r_id">
+    <div class="grid grid-cols-2 gap-3">
+      <div><label class="lbl" for="r_dias">Días a sumar</label><input id="r_dias" type="number" min="1" class="inp" required></div>
+      <div><label class="lbl" for="r_monto">Monto cobrado ($)</label><input id="r_monto" type="number" min="0" step="0.01" class="inp" required></div>
+    </div>
+    <div class="flex gap-2 pt-2">
+      <button type="button" data-close class="btn flex-1 border border-line text-white py-3">Cancelar</button>
+      <button type="submit" class="btn flex-1 bg-ok text-bg py-3">Renovar</button>
+    </div>
+  </form>
+</div>
+
+<script>
+/* =====================================================
+   CONFIGURACIÓN: EDITA SOLO ESTAS CONSTANTES
+===================================================== */
+// URL de tu proyecto Supabase (Project Settings > API > Project URL)
+const SUPABASE_URL = 'https://hkmkftsccahdymljaqxr.supabase.co';
+// Clave pública "anon" (Project Settings > API > anon public)
+const SUPABASE_ANON_KEY = 'sb_publishable_ZAWE6rwLzb4QQ6MKuzoCig_y8yEjb1o';
+// PIN de acceso al panel
+const ADMIN_PIN = '0425';
+// Nombre de tu comunidad (se usa en los mensajes de WhatsApp)
+const BRAND = 'Compadres Sports';
+// Días por plan (el plan "Personalizado" no cambia los días)
+const PLAN_DAYS = { Quincenal: 15, Mensual: 30, Trimestral: 90 };
+
+/* =====================================================
+   UTILIDADES
+===================================================== */
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad = n => String(n).padStart(2, '0');
+const iso = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const parse = s => { const [y,m,d] = s.split('-').map(Number); return new Date(y, m-1, d); };   // fecha local (sin desfase de zona horaria)
+const todayDate = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); };
+const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return iso(d); };
+const diffDays = s => Math.round((parse(s) - todayDate()) / 864e5);                              // dias_restantes
+const fmtDate = s => { const [y,m,d] = s.split('-'); return `${d}/${m}/${y}`; };
+const money = n => '$' + Number(n || 0).toLocaleString('es', { maximumFractionDigits: 2 });
+const cleanPhone = v => String(v || '').replace(/\D/g, '');
+
+// Semáforo: rojo (<=0), ámbar (1-3), verde (>3)
+const state = d => d <= 0 ? 'bad' : d <= 3 ? 'warn' : 'ok';
+const STYLE = {
+  ok:   { badge: 'text-ok bg-ok/10',     border: 'border-l-ok' },
+  warn: { badge: 'text-warn bg-warn/10', border: 'border-l-warn' },
+  bad:  { badge: 'text-bad bg-bad/10',   border: 'border-l-bad' }
+};
+const label = d => d < 0 ? `Venció hace ${-d} d` : d === 0 ? 'Vence hoy' : `Vence en ${d} d`;
+
+/* =====================================================
+   SUPABASE
+===================================================== */
+const configured = !SUPABASE_URL.startsWith('TU_') && !SUPABASE_ANON_KEY.startsWith('TU_');
+const db = configured ? supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
+let rows = [], filter = 'all', loading = 0;
+
+function toast(msg, type = 'ok') {
+  const el = document.createElement('div');
+  const c = type === 'ok' ? 'border-ok text-ok' : 'border-bad text-bad';
+  el.className = `pointer-events-auto bg-card border ${c} rounded-xl px-4 py-3 text-sm shadow-lg`;
+  el.textContent = (type === 'ok' ? '✅ ' : '⚠️ ') + msg;
+  $('toasts').appendChild(el);
+  setTimeout(() => el.remove(), 3500);
+}
+
+// Ejecuta una operación mostrando spinner y toasts de éxito/error
+async function run(okMsg, fn) {
+  if (!db) { toast('Configura las credenciales de Supabase', 'err'); return false; }
+  loading++; $('loader').classList.remove('hidden');
+  try { await fn(); if (okMsg) toast(okMsg); return true; }
+  catch (e) { console.error(e); toast(e.message || 'Error inesperado', 'err'); return false; }
+  finally { if (--loading === 0) $('loader').classList.add('hidden'); }
+}
+
+async function load(okMsg) {
+  await run(okMsg, async () => {
+    const { data, error } = await db.from('suscriptores').select('*').order('fecha_vencimiento', { ascending: true });
+    if (error) throw error;
+    rows = data.map(r => ({ ...r, dias_restantes: diffDays(r.fecha_vencimiento) }));
+    render();
+  });
+}
+
+// Tiempo real: cualquier cambio (PC o móvil) recarga la lista
+let rt;
+function startRealtime() {
+  if (!db) return;
+  db.channel('suscriptores-rt')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'suscriptores' }, () => {
+      clearTimeout(rt); rt = setTimeout(() => load(), 400);
+    }).subscribe();
+}
+
+/* =====================================================
+   RENDER
+===================================================== */
+function kpi(title, value, color, icon) {
+  return `<div class="bg-card border border-line rounded-2xl p-4">
+    <div class="flex items-center justify-between text-neutral-400 text-xs"><span>${title}</span><i data-lucide="${icon}" class="w-4 h-4 ${color}"></i></div>
+    <p class="mt-2 text-2xl sm:text-3xl font-bold ${color}">${value}</p></div>`;
+}
+
+function waLink(r) {
+  const d = r.dias_restantes;
+  const when = d < 0 ? `venció el ${fmtDate(r.fecha_vencimiento)}` : d === 0 ? `vence hoy (${fmtDate(r.fecha_vencimiento)})` : `vence el ${fmtDate(r.fecha_vencimiento)}`;
+  const msg = `Hola ${r.nombre} 👋 Te escribimos de ${BRAND}. Tu acceso VIP ${when}. ¿Quieres renovar para seguir recibiendo las jugadas del día? Quedo atento 🙌`;
+  return `https://wa.me/${r.whatsapp}?text=${encodeURIComponent(msg)}`;
+}
+
+function alertCard(r) {
+  const s = state(r.dias_restantes);
+  return `<article class="bg-card border border-line border-l-4 ${STYLE[s].border} rounded-xl p-4">
+    <div class="flex items-start justify-between gap-2">
+      <div class="min-w-0"><p class="font-semibold text-white truncate">${esc(r.nombre)}</p>
+        <p class="text-xs text-neutral-400">${esc(r.plan)} · vence ${fmtDate(r.fecha_vencimiento)}</p></div>
+      <span class="shrink-0 text-xs font-semibold px-2 py-1 rounded-full ${STYLE[s].badge}">${label(r.dias_restantes)}</span>
+    </div>
+    <div class="grid grid-cols-2 gap-2 mt-3">
+      <a href="${waLink(r)}" target="_blank" rel="noopener" class="btn bg-ok text-bg">📲 Cobrar por WhatsApp</a>
+      <button data-act="quick" data-id="${r.id}" class="btn border border-line text-white">🔄 Renovar +30d</button>
+    </div></article>`;
+}
+
+function rowCard(r) {
+  const s = state(r.dias_restantes);
+  const social = r.usuario_social ? ` · ${esc(r.usuario_social)}` : '';
+  return `<article class="bg-card border border-line rounded-xl p-4 md:grid md:grid-cols-[2fr_1.3fr_1fr_1fr_auto] md:gap-3 md:items-center">
+    <div class="min-w-0"><p class="font-semibold text-white truncate">${esc(r.nombre)}</p>
+      <p class="text-xs text-neutral-400 truncate">+${esc(r.whatsapp)}${social}</p></div>
+    <p class="text-sm text-neutral-300 mt-2 md:mt-0">${esc(r.plan)} <span class="text-neutral-500">· ${r.dias_acceso}d · ${esc(r.metodo_pago || '')}</span></p>
+    <p class="mt-2 md:mt-0"><span class="inline-block text-xs font-semibold px-2 py-1 rounded-full ${STYLE[s].badge}">${label(r.dias_restantes)}</span>
+      <span class="block text-xs text-neutral-500 mt-1">${fmtDate(r.fecha_vencimiento)}</span></p>
+    <p class="text-sm font-semibold text-white mt-2 md:mt-0">${money(r.monto)}</p>
+    <div class="flex gap-2 mt-3 md:mt-0 md:w-[176px]">
+      <a href="${waLink(r)}" target="_blank" rel="noopener" class="btn bg-ok/15 text-ok flex-1 md:flex-none" aria-label="WhatsApp"><i data-lucide="message-circle" class="w-4 h-4"></i></a>
+      <button data-act="renew" data-id="${r.id}" class="btn bg-card border border-line text-white flex-1 md:flex-none" aria-label="Renovar"><i data-lucide="refresh-cw" class="w-4 h-4"></i></button>
+      <button data-act="edit" data-id="${r.id}" class="btn bg-card border border-line text-white flex-1 md:flex-none" aria-label="Editar"><i data-lucide="pencil" class="w-4 h-4"></i></button>
+      <button data-act="del" data-id="${r.id}" class="btn bg-bad/10 text-bad flex-1 md:flex-none" aria-label="Eliminar"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+    </div></article>`;
+}
+
+function render() {
+  // KPIs
+  const activos = rows.filter(r => r.dias_restantes > 0).length;
+  const total = rows.reduce((a, r) => a + Number(r.monto || 0), 0);
+  const vencidos = rows.filter(r => r.dias_restantes <= 0).length;
+  const proximos = rows.filter(r => r.dias_restantes >= 1 && r.dias_restantes <= 3).length;
+  $('kpis').innerHTML =
+    kpi('Clientes activos', activos, 'text-white', 'users') +
+    kpi('Ingresos registrados', money(total), 'text-ok', 'wallet') +
+    kpi('🔴 Vencen hoy / vencidos', vencidos, 'text-bad', 'alarm-clock') +
+    kpi('🟡 Próximos a vencer (1-3d)', proximos, 'text-warn', 'clock');
+
+  // Alertas (dias_restantes <= 3), las más urgentes primero
+  const al = rows.filter(r => r.dias_restantes <= 3).sort((a, b) => a.dias_restantes - b.dias_restantes);
+  $('alerts').innerHTML = al.length ? al.map(alertCard).join('')
+    : '<p class="text-sm text-neutral-400 md:col-span-2">Sin alertas hoy. Todos los clientes están al día 🎉</p>';
+
+  // Lista filtrada + buscador
+  const q = $('search').value.trim().toLowerCase();
+  const list = rows.filter(r => {
+    const okF = filter === 'all' || state(r.dias_restantes) === filter;
+    const okQ = !q || [r.nombre, r.whatsapp, r.usuario_social].some(v => String(v || '').toLowerCase().includes(q));
+    return okF && okQ;
+  });
+  $('list').innerHTML = list.length ? list.map(rowCard).join('') : '<p class="text-sm text-neutral-400 py-6 text-center">No hay resultados.</p>';
+
+  document.querySelectorAll('#filters button').forEach(b => {
+    const on = b.dataset.f === filter;
+    b.classList.toggle('bg-ok', on); b.classList.toggle('text-bg', on); b.classList.toggle('text-white', !on);
+  });
+  lucide.createIcons();
+}
+
+/* =====================================================
+   MODALES Y FORMULARIOS
+===================================================== */
+const open = id => $(id).classList.remove('hidden');
+const close = () => document.querySelectorAll('#mForm,#mRenew').forEach(m => m.classList.add('hidden'));
+document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', close));
+
+function calcVenc() {
+  const ing = $('f_ingreso').value, d = parseInt($('f_dias').value, 10);
+  if (ing && d > 0) $('f_venc').value = addDays(ing, d);
+  updInfo();
+}
+function updInfo() {
+  const v = $('f_venc').value;
+  $('f_info').textContent = v ? `Vence el ${fmtDate(v)} · ${label(diffDays(v))}` : '';
+}
+
+function openForm(r) {
+  $('form').reset();
+  $('formTitle').textContent = r ? 'Editar suscriptor' : 'Nuevo suscriptor';
+  $('f_id').value = r?.id || '';
+  if (r) {
+    $('f_nombre').value = r.nombre; $('f_wa').value = r.whatsapp; $('f_user').value = r.usuario_social || '';
+    $('f_plan').value = r.plan; $('f_dias').value = r.dias_acceso; $('f_monto').value = r.monto;
+    $('f_pago').value = r.metodo_pago || 'Otro'; $('f_ingreso').value = r.fecha_ingreso; $('f_venc').value = r.fecha_vencimiento;
+    updInfo();
+  } else {
+    $('f_ingreso').value = iso(todayDate()); $('f_dias').value = PLAN_DAYS.Mensual; calcVenc();
+  }
+  open('mForm');
+}
+
+$('f_plan').addEventListener('change', e => { if (PLAN_DAYS[e.target.value]) $('f_dias').value = PLAN_DAYS[e.target.value]; calcVenc(); });
+$('f_dias').addEventListener('input', calcVenc);
+$('f_ingreso').addEventListener('change', calcVenc);
+$('f_venc').addEventListener('change', updInfo);
+$('f_wa').addEventListener('input', e => { e.target.value = cleanPhone(e.target.value); });
+
+$('form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const id = $('f_id').value;
+  const payload = {
+    nombre: $('f_nombre').value.trim(), whatsapp: cleanPhone($('f_wa').value), usuario_social: $('f_user').value.trim() || null,
+    plan: $('f_plan').value, dias_acceso: parseInt($('f_dias').value, 10), monto: parseFloat($('f_monto').value) || 0,
+    metodo_pago: $('f_pago').value, fecha_ingreso: $('f_ingreso').value, fecha_vencimiento: $('f_venc').value
+  };
+  if (payload.whatsapp.length < 8) return toast('Revisa el número de WhatsApp', 'err');
+  const ok = await run(id ? 'Suscriptor actualizado' : 'Suscriptor agregado', async () => {
+    const q = id ? db.from('suscriptores').update(payload).eq('id', id) : db.from('suscriptores').insert(payload);
+    const { error } = await q; if (error) throw error;
+  });
+  if (ok) { close(); load(); }
+});
+
+// Base de renovación: hoy si ya venció, o su fecha actual si sigue vigente
+const renewBase = r => r.dias_restantes <= 0 ? iso(todayDate()) : r.fecha_vencimiento;
+
+function openRenew(r) {
+  $('r_id').value = r.id;
+  $('r_info').textContent = `${r.nombre} · ${label(r.dias_restantes)}`;
+  $('r_dias').value = 30; $('r_monto').value = r.monto || '';
+  open('mRenew');
+}
+
+$('renewForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const r = rows.find(x => x.id === $('r_id').value);
+  const dias = parseInt($('r_dias').value, 10), pago = parseFloat($('r_monto').value) || 0;
+  const ok = await run('Suscripción renovada', async () => {
+    // El monto cobrado se suma a los ingresos acumulados del cliente
+    const { error } = await db.from('suscriptores')
+      .update({ fecha_vencimiento: addDays(renewBase(r), dias), monto: Number(r.monto || 0) + pago }).eq('id', r.id);
+    if (error) throw error;
+  });
+  if (ok) { close(); load(); }
+});
+
+/* =====================================================
+   EVENTOS
+===================================================== */
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const r = rows.find(x => x.id === b.dataset.id); if (!r) return;
+  const act = b.dataset.act;
+  if (act === 'edit') openForm(r);
+  if (act === 'renew') openRenew(r);
+  if (act === 'quick') {                         // Renovar +30d directo desde alertas
+    const ok = await run(`${r.nombre} renovado +30d`, async () => {
+      const { error } = await db.from('suscriptores').update({ fecha_vencimiento: addDays(renewBase(r), 30) }).eq('id', r.id);
+      if (error) throw error;
+    });
+    if (ok) load();
+  }
+  if (act === 'del' && confirm(`¿Eliminar a ${r.nombre}? Esta acción no se puede deshacer.`)) {
+    const ok = await run('Suscriptor eliminado', async () => {
+      const { error } = await db.from('suscriptores').delete().eq('id', r.id); if (error) throw error;
+    });
+    if (ok) load();
+  }
+});
+
+$('btnNew').addEventListener('click', () => openForm());
+$('btnSync').addEventListener('click', () => load('Datos sincronizados'));
+$('search').addEventListener('input', render);
+$('filters').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { filter = b.dataset.f; render(); } });
+
+// Backup: descarga todos los registros como JSON
+$('btnBackup').addEventListener('click', () => {
+  const blob = new Blob([JSON.stringify(rows.map(({ dias_restantes, ...r }) => r), null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = `backup-suscriptores-${iso(todayDate())}.json`; a.click();
+  URL.revokeObjectURL(a.href); toast('Backup descargado');
+});
+
+/* =====================================================
+   BLOQUEO POR PIN (sessionStorage)
+===================================================== */
+function unlock() {
+  $('lock').classList.add('hidden'); $('app').classList.remove('hidden');
+  if (!configured) $('cfgWarn').classList.remove('hidden');
+  render(); load(); startRealtime();
+}
+function tryPin() {
+  if ($('pin').value === ADMIN_PIN) { sessionStorage.setItem('adm_ok', '1'); unlock(); }
+  else { $('pinErr').textContent = 'PIN incorrecto'; $('pin').value = ''; }
+}
+$('pinBtn').addEventListener('click', tryPin);
+$('pin').addEventListener('keydown', e => { if (e.key === 'Enter') tryPin(); });
+lucide.createIcons();
+if (sessionStorage.getItem('adm_ok') === '1') unlock(); else $('pin').focus();
+
+// Refresca al volver a la pestaña (por si cambió el día)
+document.addEventListener('visibilitychange', () => { if (!document.hidden && sessionStorage.getItem('adm_ok')) load(); });
+</script>
+</body>
+</html>
